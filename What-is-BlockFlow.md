@@ -11,7 +11,7 @@ on a canvas, or you write the same thing as a **JSON script**. That makes it usa
 write code and by LLMs that generate scripts. It runs in your own browser (Chromium-based browsers such as Chrome, Edge and Brave today;
 Firefox experimental), with your logins.
 
-## The goal: Playwright, inside the browser
+## The goal: Playwright-compatible automation in your browser
 
 [Playwright](https://playwright.dev) is the standard tool for driving browsers from code. BlockFlow
 borrows its *ideas* so that what you know transfers both ways:

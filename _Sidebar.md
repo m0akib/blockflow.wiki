@@ -44,3 +44,4 @@
 - [Architecture](https://github.com/akibh-dev/blockflow/blob/main/docs/ARCHITECTURE.md)
 - [Contributing](https://github.com/akibh-dev/blockflow/blob/main/CONTRIBUTING.md)
 - [Product plan](https://github.com/akibh-dev/blockflow/blob/main/docs/PLAN.md)
+- [Implementation plan](https://github.com/akibh-dev/blockflow/blob/main/docs/IMPLEMENTATION.md)

@@ -1,11 +1,11 @@
 # BlockFlow wiki
 
 BlockFlow is a browser extension for automating web pages (testing, forms, scraping, monitoring) by
-connecting **blocks** in a visual editor or by writing the same workflow as a **JSON script**. The aim is a
-**Playwright alternative that runs inside your browser**, usable by people through the editor and by LLMs
+connecting **blocks** in a visual editor or by writing the same workflow as a **JSON script**. The aim is
+**Playwright-compatible automation in your browser**, usable by people through the editor and by LLMs
 through well-defined scripts.
 
-> **Status:** prototype. 42 blocks, editor, recorder and reports, verified in Chromium and Brave. See the [Roadmap](Roadmap).
+> **Status:** v0.2.0. 42 blocks, editor, recorder and reports; verified in Chromium, Brave and Firefox, with e2e tests for every block. See the [Roadmap](Roadmap).
 
 ## Using BlockFlow
 
