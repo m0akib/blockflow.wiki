@@ -18,11 +18,13 @@ and Brave, using the optional `debugger` permission.
 | Closed shadow roots | ⛔ | the page hides them from everyone |
 | Locator filters (`has`, `has-text`, `visible`, or) | ❌ | planned |
 | Click, double, right, hover, fill, type key by key, select, check, press keys | ✅ | page blocks |
-| Click with modifiers or at a position | ❌ | planned |
+| Click with modifiers, any button, at a position, n clicks | ✅ | Click (`button`, `modifiers`, `position`, `clickCount`; real input too) |
+| Focus, blur, clear, scroll into view, dispatch an event | ✅ | Element Action |
 | Trusted (`isTrusted`) input | 🟡 | `realInput` step setting, Chromium only (also inside iframes) |
 | Record a task as blocks (also in iframes, web components and popups it opens) | ✅ | ● Record; continues an existing workflow after the selected block |
-| File upload through `<input type=file>` | ✅ | Upload File |
-| File drop zones, drag and drop | ❌ | planned |
+| File upload through `<input type=file>` | ✅ | Upload File: text, a URL, or base64 data (HTTP Request `responseType: base64`) |
+| File drop zones | ✅ | Upload File `target: dropzone` (synthetic drop with a DataTransfer) |
+| Drag and drop | ✅ | Drag: HTML5 (draggable) and pointer-event drags (sliders, sortables); with real input through CDP drag interception (Chromium) |
 | `alert` / `confirm` / `prompt` | ✅ | Dialogs |
 | Run your own JavaScript in the page | 🟡 | Run Script: Chrome 135+ with user scripts allowed |
 
@@ -31,9 +33,12 @@ and Brave, using the optional `debugger` permission.
 | Capability | Status | How |
 | --- | --- | --- |
 | Auto-wait for visible, enabled, stable, not covered | ✅ | every action |
-| Wait for element, text, URL, load, network idle, API response | ✅ | Wait For |
+| Wait for element, text, URL, load, network idle, API response or request (method, request body) | ✅ | Wait For |
+| Read an API response's body | 🟡 | Wait For `captureBody`, Chromium only; only responses that start after the Wait For starts |
+| Screenshots on demand: visible area, full page, element | ✅ | Screenshot (Chromium: full page and tabs not showing need `debugger`; Firefox: all without extra permissions) |
 | Assert text, value, attribute, count, visible/hidden, enabled, checked, URL, title | ✅ | Assert (retries like `expect`) |
 | Soft asserts | ✅ | `soft: true` |
+| Page console errors and uncaught exceptions | 🟡 | Chromium only: Assert `console-errors` (count); each step's console lines in Reports. Captured once the run has used the debugger on the tab |
 | Assert class, CSS, focus, in-viewport | ❌ | planned |
 | Visual comparison (screenshots against a baseline) | ❌ | planned |
 
@@ -46,9 +51,10 @@ and Brave, using the optional `debugger` permission.
 | HTTP requests (APIs, static pages) | ✅ | HTTP Request |
 | Expressions, loops, filters, CSV/JSON input | ✅ | Transform, For Each, Filter, Data Table |
 | Keep results, download CSV/JSON | ✅ | Save to Dataset, Download, the Data page |
-| Read page storage and cookies | ✅ | Page Info |
-| Set or clear cookies and storage | ❌ | planned |
-| Wait for a file the page downloads | ❌ | planned |
+| Read page storage and cookies | ✅ | Page Info, Cookies & Storage (HttpOnly cookies too) |
+| Set or clear cookies and storage | ✅ | Cookies & Storage (optional `cookies` permission for cookies) |
+| Wait for a file the page downloads | ✅ | Wait for Download: name, size, type; `read` CSV / JSON / text by fetching its address again |
+| Open a downloaded file from disk | ⛔ | extensions cannot read files; `read` re-fetches the URL (a one-time or POST download cannot be read) |
 
 ## Running
 
@@ -62,10 +68,11 @@ and Brave, using the optional `debugger` permission.
 | Reports: HTML, JUnit XML, JSON, with screenshots | ✅ | Reports page |
 | Run in CI | 🟡 | export to Playwright; a CLI runner is planned |
 | Headless | ⛔ | an extension lives in a visible browser (the CLI runner will start one for you) |
-| Fresh browser profile per test | ⛔ / ❌ | profiles are shared; "clean site data before run" is planned |
+| Fresh browser profile per test | ⛔ / 🟡 | profiles are shared; Clear Site Data (Chromium, optional `browsingData`) wipes cookies, storage, IndexedDB, caches and service workers of listed origins (cookies: the whole registrable domain) |
 | Test suites with parallel workers | ❌ | planned: a Suite view runs several workflows in sequence with one report |
-| Mock or block network requests | ❌ | planned (Chromium) |
-| Emulate device, viewport, location, timezone, offline | ❌ | planned (Chromium) |
+| Mock, block, redirect or modify network requests | 🟡 | Route: mocking, modifying and delays Chromium only (CDP); block and redirect also on Firefox (`declarativeNetRequest`: optional on Chrome, granted at install on Firefox). Per tab, until cleared or the run ends |
+| Record network traffic (HAR) | 🟡 | HAR Record, Chromium only; metadata only (no headers, cookies or bodies), up to 500 requests |
+| Emulate device, viewport, location, timezone, locale, color scheme, reduced motion, offline | 🟡 | Emulate, Chromium only; reset at run end. Location still needs the site's geolocation permission. One run at a time may own a tab's route/emulation overrides |
 | Step-through debugging, trace viewer | ❌ | planned; today, click a block after a run to see its input and output |
 
 ## Driving it from outside
@@ -83,8 +90,8 @@ and Brave, using the optional `debugger` permission.
 | Browser | Status |
 | --- | --- |
 | Chrome, Brave, Edge | ✅ main target. End-to-end tests run in Chromium 131 and Brave; Chrome and Edge use the same build |
-| Firefox | ✅ verified with `npm run e2e:firefox` (Firefox 159): page actions, forms, scraping, datasets, uploads, popups, dialogs, screenshots. No `realInput`, no Run Script (Chromium only) |
-| Safari | 🟡 builds; never converted or run |
+| Firefox | ✅ verified with `npm run e2e:firefox` (Firefox 159): page actions, forms, scraping, datasets, uploads, popups, dialogs, screenshots (all three areas, `tabs.captureTab`), Wait for Download, Cookies & Storage, Wait For request, Route block/redirect. No `realInput`, no Run Script, no response bodies, no Route mocking, Emulate, HAR Record, console capture or Clear Site Data (Chromium only) |
+| Safari | 🟡 builds without `debugger`, `userScripts`, `browsingData`, `offscreen`; those features fail with `permission.missing`; outside control is unavailable; never converted or run on a Mac ([SAFARI](https://github.com/akibh-dev/blockflow/blob/main/docs/SAFARI.md)) |
 
 ## Things no extension can do
 

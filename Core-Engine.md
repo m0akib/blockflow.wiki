@@ -36,7 +36,7 @@ comes through `Host`.
 | --- | --- |
 | `type`, `label`, `description`, `icon`, `accent`, `category?` | Identity and editor look. `category` is set at registration (`BLOCK_GROUPS` in `blocks/index.ts`). |
 | `defaultConfig: C`, `fields: FieldSpec[]`, `outputs: OutputSpec[]`, `summary?(config)` | Settings and documentation shown in the editor and generated guide. |
-| `ports?: string[]` | Named outputs; default `['out']`. The engine appends `error` when the node's `onError` is `port`. |
+| `ports?: string[] \| ((config: C) => string[])` | Named outputs; default `['out']`. The engine appends `error` when the node's `onError` is `port`. A function makes them **dynamic** (Switch: one per case + `default`): it gets the config with defaults, not rendered, must not throw, and should keep names stable while a setting is being typed. Read ports only through `nodePorts(def, node)`. |
 | `timeoutSeconds?` | Default step timeout for this block type (page actions use 30). |
 | `permissions?` | Optional browser permissions (`debugger`, `userScripts`) the editor offers to grant. |
 | `start?(ctx)` | Root block started with the workflow: schedule timers, register watchers. Never called for non-roots. |
@@ -64,7 +64,7 @@ Built per call by the private `makeContext()`; do not keep it between calls.
 | `softFail(failure)` | Marks the step and run failed but lets the block return normally (soft Assert). `failure` is a message or an `Error`; a `CodedError` also records its code. Outside a run it only logs. |
 | `callWorkflow(id, input)` | Runs another workflow as a child run and resolves with its last output. Throws outside a run, when nested ≥ `MAX_CALL_DEPTH` (8), when the workflow is missing, or when the child did not pass. |
 | `host` | The `Host` (below). |
-| `emit(payload, port = 'out')` | Inside a run: runs the downstream subtree now and awaits it (loops use this with `each`). Outside a run (`start`/`onTimer`): starts a **new run** whose first step is this block, trigger `start` or `timer`. |
+| `emit(payload, port = 'out')` | Inside a run: runs the downstream subtree now and awaits it (loops use this with `each`), resolving with the data at the end of the last path it reached (the payload itself when nothing is connected; `undefined` when every path stopped). Repeat until/while tests its condition on that. Outside a run (`start`/`onTimer`): starts a **new run** whose first step is this block, trigger `start` or `timer`. |
 | `log(level, message)` | Masked log line tagged with the node. |
 | `timers.set(name, options, data?)` / `clear(name)` | `Host.scheduler` with key `makeTimerKey(workflowId, nodeId, name)`. |
 | `state.get(key)` / `set(key, value)` | `Host.state` with key `stateKey(workflowId, nodeId, key)`; survives worker restarts. |
@@ -77,7 +77,7 @@ Implemented by `src/browser/host.ts` ([Browser Host](Browser-Host)) and by
 | Member | Signature | Used by |
 | --- | --- | --- |
 | `sleep` | `(ms) => Promise<void>` | Step timeouts, retry backoff, screenshot race. |
-| `http.fetch` | `(HttpRequestOptions) => Promise<HttpResult>` | HTTP Request. Body is cut to a safe size. |
+| `http.fetch` | `(HttpRequestOptions) => Promise<HttpResult>` | HTTP Request. Body is cut to a safe size; `responseType: 'base64'` answers the whole body as `base64` (+ `mime`). |
 | `http.download` | `(url) => Promise<{ base64, mime, name }>` | Upload File from a URL. |
 | `notify` | `({ title, message }) => Promise<void>` | Notify. |
 | `tabs.open` | `(OpenTabOptions) => Promise<{ tabId }>` | Open Tab. Options: `url`, `newTab`, `active`, `reuseTabId?`, `newWindow?`, `waitUntil?` (default `none`), `timeoutMs?`. |
@@ -88,7 +88,8 @@ Implemented by `src/browser/host.ts` ([Browser Host](Browser-Host)) and by
 | `tabs.waitForLoad` | `(tabId, until, timeoutMs)` | Wait For load / network idle. |
 | `tabs.waitForUrl` | `(tabId, pattern, timeoutMs) => Promise<string>` | Wait For URL ([`urlMatches`](Core-Modules#urlpattern)). |
 | `tabs.waitForPopup` | `(openerTabId, lookBackMs, timeoutMs) => Promise<number>` | Wait For Popup. |
-| `tabs.waitForResponse` | `(tabId, pattern, status, lookBackMs, timeoutMs) => Promise<{ url, status, method }>` | Wait For response. |
+| `tabs.waitForResponse` | `(tabId, pattern, status, lookBackMs, timeoutMs, { method?, captureBody? }?) => Promise<ResponseInfo>` | Wait For response. `ResponseInfo` = `{ url, status, method, body?, bodyBase64? }` (body only with `captureBody`, Chromium). |
+| `tabs.waitForRequest` | `(tabId, pattern, method, lookBackMs, timeoutMs) => Promise<RequestInfo>` | Wait For request. `RequestInfo` = `{ url, method, type, postData? }`. |
 | `page.readElement` | `(ReadElementOptions) => Promise<ReadElementResult>` | Watch / Read Element with a URL (BlockFlow's own background tab). |
 | `page.act` | `(tabId, AgentRequest, timeoutMs, { realInput? }) => Promise<Record<string, unknown>>` | Every page block. See [Page Protocol](Page-Protocol). Throws with the agent's last reason on timeout. |
 | `page.dialogs` | `(tabId, { mode, text } \| { read: true })` | Dialogs block. |
@@ -98,10 +99,22 @@ Implemented by `src/browser/host.ts` ([Browser Host](Browser-Host)) and by
 | `workflows.get` | `(id) => Promise<Workflow \| undefined>` | Run Workflow (`callWorkflow`). |
 | `secrets.all` | `() => Promise<Record<string, string>>` | Loaded once per run. |
 | `screenshots.capture` | `(tabId, runId) => Promise<string \| null>` | After-step screenshots. |
+| `screenshots.take` | `(tabId, ScreenshotOptions) => Promise<{ id, width, height }>` | Screenshot block. Options: `runId`, `area` (`visible` / `full` / `element`), `locator?`, `format` (`png` / `jpeg`), `quality?`, `timeoutMs`. Throws when it cannot be taken. |
+| `visual?` | `{ compare(VisualCompareRequest) => Promise<VisualCompareResult> }` | Optional (M5.3); Screenshot `compare` (types in [visual.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/visual.ts), [Core Modules](Core-Modules#visual)). Without it a `compare` step fails `config.invalid`. |
+| `cookies.get` / `set` / `remove` | `(url, name?) => Promise<CookieInfo[]>`, `(CookieSetOptions) => Promise<CookieInfo>`, `(url, name?) => Promise<number>` | Cookies & Storage. `CookieInfo` = `{ name, value, domain, path, expires (s, -1 = session), httpOnly, secure, sameSite }`; `remove` without `name` clears the site. |
 | `datasets.read` / `write` | `(name)`, `(name, rows, 'append' \| 'replace') => Promise<number>` | Save Dataset and friends. |
 | `downloads.save` | `(filename, content, mime)` | Download. |
+| `downloads.waitFor` | `(pattern, lookBackMs, timeoutMs) => Promise<DownloadInfo>` | Wait for Download. `DownloadInfo` = `{ downloadId, url, filename, path, size, mime }`, once finished; each download returned once. |
+| `downloads.readText` | `(DownloadInfo, tabId?) => Promise<string>` | Wait for Download `read`: the content, fetched again from its URL. |
 | `html.act` | `(html, baseUrl, AgentRequest)` | Extract from fetched HTML (agent on a parsed document). |
 | `prompt.ask` | `({ runId, workflowName, message, timeoutMs }) => Promise<boolean>` | Manual Step. |
+| `network.route` | `(tabId, RouteOptions) => Promise<RouteResult>` | Route. `RouteOptions` = `{ action: add/clear, rules: RouteRule[], backend: auto/cdp/dnr }`; result `{ rules, backend }` (types in [network.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/network.ts)). |
+| `network.har` | `(tabId, 'start' \| 'stop') => Promise<HarResult>` | HAR Record. `{ recording, har?: HarLog, truncated? }`. |
+| `network.console` | `(tabId) => Promise<ConsoleEntry[]>` | Assert `console-errors` (counts `level: 'error'`). `ConsoleEntry` = `{ level, text, timestamp, url? }`. |
+| `environment.emulate` | `(tabId, EmulateOptions) => Promise<void>` | Emulate. |
+| `environment.clearSiteData` | `({ origins }) => Promise<void>` | Clear Site Data. |
+| `diagnostics?` | `{ beginStep(nodeId), finishStep(nodeId) => ConsoleEntry[] }` | Optional; the engine, around every step (below). |
+| `forRun?` / `finishRun?` | `(runId) => Host`, `(runId) => Promise<{ usedDebugger? }>` | Optional run-scoped Host and its cleanup (Run lifecycle). |
 | `now` | `() => Date` | All engine timestamps. |
 
 `Scheduler`: `set(key, options, data?)`, `clear(key)`, `clearPrefix(prefix)`, `take(key)`. `take` returns the
@@ -130,10 +143,15 @@ Exported helpers: `DEFAULT_MAX_STEPS` (1000), `DEFAULT_TIMEOUT_SECONDS` (60), `M
 
 ### Run lifecycle
 
-1. `inRun(trigger, body)` creates a `RunRecord` (`status: 'running'`), publishes it, loads
+1. `inRun(trigger, body)` creates a `RunRecord` (`status: 'running'`), publishes it, obtains the optional
+   `host.forRun(runId)` scoped Host for block contexts, and loads
    `host.secrets.all()` (values of 3+ characters are used for masking), runs `body`.
 2. `body` calls `runStep(node, input, run)` for the entry blocks.
-3. Anything thrown out of `body` fails the run. At the end the status is `cancelled` (if cancelled),
+3. Anything thrown out of `body` fails the run. The run is then closed to late emits and calls;
+   its optional `host.finishRun(runId)` is awaited on success, failure and cancellation, before
+   publishing the terminal record. Cleanup failures fail an otherwise successful run. Resource
+   metadata can add `usedDebugger: true`; the engine itself never imports a browser/CDP module.
+4. At the end the status is `cancelled` (if cancelled),
    else `failed` or `passed`; `endedAt` is set; the final copy is published and returned.
 
 ### One step (`runStep`)
@@ -170,9 +188,17 @@ them onto the step record next to `error` (masked like the message).
 getting a shallow copy `{ ...payload }`. If no edge leaves that port, the payload is stored as
 `run.lastOutput` (the result of a called workflow).
 
+**Console** (`beginStep` / `endStep`): the engine calls the optional `host.diagnostics.beginStep(nodeId)`
+when a step record starts and `finishStep(nodeId)` when its status is set. Returned entries are stored on
+`step.console`: at most 100, each `text` cut to 2000 chars, masked with the run's secrets. The browser
+Host fills them from the page console once the run has used the debugger on the tab
+([Browser Host: telemetry.ts](Browser-Host#telemetryts)).
+
 **Screenshots** (`afterStep`): by `step.screenshot` (default only when something went wrong), of the tab
 named by `config.tab` (else `main`) looked up in the payload's `$session`. Raced against 8 s; errors are
-swallowed.
+swallowed. A block that took a picture itself puts its id in its output as `screenshotId` (Screenshot):
+`runStep` then sets `step.screenshot` to it (when it differs from the input's, so blocks after it that pass
+the payload on do not claim it), and `afterStep` takes no second one.
 
 ### Timers and state
 
@@ -213,8 +239,8 @@ Details: [Scheduling and Timers](Scheduling-and-Timers),
 | `RunTrigger` | `manual` / `start` / `timer` / `call` / `event`. |
 | `RunStatus` | `running` / `passed` / `failed` / `cancelled` / `interrupted`. |
 | `StepStatus` | `running` / `passed` / `failed` / `handled` (failed but dealt with) / `skipped`. |
-| `StepRecord` | `nodeId, blockType, status, startedAt, durationMs?, attempts, input?, output?, port?, error?, code?, locator?, url?, matches?, sourceId?, screenshot?, childRunId?`. `code` (an `ErrorCode`) is set whenever `error` is; `locator`, `url` and `matches` (up to 5 element descriptions, strict-mode errors) when the error had them. `sourceId` is the node's `origin` (its id in the imported file), so a report maps back to the script. |
-| `RunRecord` | `id, workflowId, workflowName, trigger, status, startedAt, endedAt?, steps, droppedSteps?, error?, parentRunId?`. |
+| `StepRecord` | `nodeId, blockType, status, startedAt, durationMs?, attempts, input?, output?, port?, error?, code?, locator?, url?, matches?, sourceId?, screenshot?, childRunId?, console?`. `code` (an `ErrorCode`) is set whenever `error` is; `locator`, `url` and `matches` (up to 5 element descriptions, strict-mode errors) when the error had them. `sourceId` is the node's `origin` (its id in the imported file), so a report maps back to the script. `console` holds the step's page console entries (bounded, masked). |
+| `RunRecord` | `id, workflowId, workflowName, trigger, status, startedAt, endedAt?, steps, droppedSteps?, error?, parentRunId?, usedDebugger?`. `usedDebugger` marks successful CDP acquisition. |
 | `RunObserver` | `(run) => void`; receives a fresh copy after every change. |
 | `MAX_STEPS_KEPT` | 300. |
 | `compactPayload(p)` | Payloads over 3000 JSON chars become `{ $preview, $size }`; unserialisable ones `{ $preview: '[not serialisable]' }`. |
@@ -234,10 +260,10 @@ Details: [Scheduling and Timers](Scheduling-and-Timers),
 
 Codes: `locator.not-found`, `locator.strict`, `locator.invalid`, `element.not-visible`, `element.disabled`,
 `element.not-editable`, `element.covered`, `element.unstable`, `element.wrong-type`, `option.not-found`,
-`timeout`, `assert.failed`, `http.status`, `http.network`, `navigation.failed`, `tab.missing`, `tab.closed`,
+`timeout`, `assert.failed`, `visual.mismatch`, `http.status`, `http.network`, `navigation.failed`, `tab.missing`, `tab.closed`,
 `frame.unreachable`, `page.restricted`, `permission.missing`, `script.error`, `config.invalid`,
 `workflow.failed`, `step.failed`. Who throws which: [Page Protocol](Page-Protocol#error-codes) for
-page ops; blocks and host: Assert `assert.failed`, HTTP Request `http.status` / `http.network`, Run Script
+page ops; blocks and host: Assert `assert.failed`, Screenshot `compare` `visual.mismatch`, HTTP Request `http.status` / `http.network`, Run Script
 `script.error`, Open Tab / Navigate / HTTP Request with a bad URL `config.invalid`, `requireSessionTab`
 `tab.missing`, page loads `navigation.failed`, the debugger and userScripts permissions
 `permission.missing`, URL / response / popup / network-idle waits `timeout`.
@@ -254,10 +280,21 @@ block colours, the step inspector and reports ([Core Modules: report](Core-Modul
 | --- | --- |
 | `DEFAULT_PORT = 'out'`, `ERROR_PORT = 'error'` | |
 | `class Routed { port; payload }`, `routeTo(port, payload)` | Returned from `run` to choose an output. |
-| `nodePorts(def, node)` | `def.ports` (or `['out']`) plus `error` when `node.step.onError === 'port'`. |
+| `declaredPorts(def, config?)` | The block's own outputs: `def.ports`, or `def.ports(config)` with defaults filled in for dynamic ports; de-duplicated, empty names and `error` dropped, `['out']` when none (or when the function throws). |
+| `nodePorts(def, node)` | `declaredPorts(def, node.config)` plus `error` when `node.step.onError === 'port'`. Pass the node's `config` (a `NodeDef` already has it); without it a dynamic block shows its default config's ports. |
+| `hasDynamicPorts(def)` | `def.ports` is a function (the editor re-wires edges on setting changes, the script schema allows any branch key). |
 | `edgePort(edge, ports)` | `edge.sourcePort ?? 'out'`; a legacy `out` on a block without `out` maps to its first port. |
 
-Used by the engine, `validate.ts`, `playwright.ts` and the editor (`BlockNode`, `flow/convert.ts`).
+Used by the engine, `validate.ts`, `check.ts`, `script.ts`, `layout.ts`, `playwright.ts`, `scripts/guide.ts`,
+`scripts/scriptSchema.ts` and the editor (`BlockNode`, `Editor.tsx`'s `portOfEdge` and `updateConfig`).
+
+**Dynamic ports and dead edges.** An edge whose port a block no longer has never runs; the engine skips
+it, `validate.ts` warns ("The "x" output is not in use"), `check.ts` refuses it on import
+(`edge.port.unknown`, did-you-mean over the node's real ports). The editor keeps them from appearing:
+`updateConfig` calls `followPortChanges` (`flow/convert.ts`) with the outputs before and after a change,
+so when one output disappears and one appears (a case renamed) its edges move to the new name, and edges
+from outputs that disappear otherwise (a case removed) are deleted. Switch gives a nameless, invalid or
+repeated case a stand-in output `case<N>` so that typing a name over an old one is a chain of renames.
 
 ## Session tabs (`session.ts`)
 

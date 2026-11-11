@@ -30,6 +30,11 @@
 - [Message Protocol](Message-Protocol)
 - [Storage Keys](Storage-Keys)
 
+**Outside access (M4)**
+- [Bridge](Bridge)
+- [MCP Server](MCP-Server)
+- [CLI](CLI)
+
 **Internals: page and editor**
 - [Page Agent](Page-Agent)
 - [Locators](Locators)

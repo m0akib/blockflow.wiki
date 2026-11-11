@@ -3,19 +3,21 @@
 The pure helpers in `src/core` that are not the engine itself: settings validation, strict file
 checking (issues, codes, did-you-mean), the template and expression languages, conditions, CSV, reports,
 workflow import/export, the script format and auto-layout, the Playwright exporter, the recorder
-converter, schedules, URLs, locator syntax and schema migrations. Read the section for the module you are about to
+converter, schedules, URLs, locator syntax, ARIA snapshot templates, schema migrations and the network/environment contracts. Read the section for the module you are about to
 use or change. All of them are browser-free and unit-tested in Node (`tests/core/`).
 
 **Source:** [config.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/config.ts), [template.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/template.ts),
 [expression.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/expression.ts), [condition.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/condition.ts),
-[text.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/text.ts), [csv.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/csv.ts), [report.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/report.ts),
+[text.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/text.ts), [csv.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/csv.ts), [report.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/report.ts), [suite.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/suite.ts),
 [library.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/library.ts), [samples.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/samples.ts),
 [playwright.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/playwright.ts), [playwrightRuntime.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/playwrightRuntime.ts), [recording.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/recording.ts),
 [schedule.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/schedule.ts), [url.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/url.ts),
 [urlPattern.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/urlPattern.ts), [locatorSyntax.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/locatorSyntax.ts),
 [migrate.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/migrate.ts), [issues.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/issues.ts),
 [check.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/check.ts), [suggest.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/suggest.ts),
-[script.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/script.ts), [layout.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/layout.ts)
+[script.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/script.ts), [layout.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/layout.ts),
+[network.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/network.ts), [pixelDiff.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/pixelDiff.ts), [visual.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/visual.ts),
+[ariaSnapshot.ts](https://github.com/akibh-dev/blockflow/blob/main/src/core/ariaSnapshot.ts)
 
 ## config
 
@@ -82,7 +84,7 @@ Called by: `template.ts`, `blocks/dataCommon.ts` (Transform, Filter).
 
 ## condition
 
-Comparisons for If, Assert and Filter. Operands are strings already rendered from templates.
+Comparisons for If, Switch (each case), Repeat until/while, Assert and Filter. Operands are strings already rendered from templates.
 
 | Export | Notes |
 | --- | --- |
@@ -119,12 +121,35 @@ Test reports from `RunRecord`s (see [Core Engine: Run records](Core-Engine#run-r
 | `durationOf(run)` | ms, 0 while running. |
 | `summarize(runs): RunSummary` | `total`, `passed`, `failed` (includes `interrupted`), `other` (`cancelled` or `running`), `durationMs`. |
 | `toJUnitXml(runs, options)` | One `<testsuite>` per workflow name, one `<testcase>` per run; failed/interrupted → `<failure>`, cancelled → `<skipped>`; step lines in `<system-out>` (failed ones end with `[error code]`). |
-| `toHtmlReport(runs, options)` | One self-contained HTML page (inline CSS, screenshots embedded); failed steps show their error code. |
+| `toHtmlReport(runs, options)` | One self-contained HTML page (inline CSS, screenshots embedded); failed steps show their error code; a step with `console` entries gets a collapsed "Console (n)" block (`[level] text (url)`). M5.1: a step with `trace` shows its Before / After pictures when `options.screenshots` has them (the box drawn over After as percentages of `trace.viewport`), its URL and network summary; traced runs say "traced" in their meta line. |
 | `toJsonReport(runs, now?)` | `JsonReport { $schema, schemaVersion, generatedAt, summary, runs }`: Export JSON. |
 | `REPORT_SCHEMA_VERSION` | `1`. Raise it when a report field changes meaning or goes away (new optional fields do not need it). |
 | `REPORT_SCHEMA_PATH` | `docs/guide/report.schema.json`, generated by `scripts/reportSchema.ts` through `npm run guide:sync`. |
+| `toSuiteJUnit(result, options)` | Suite report (M4.4): one `<testsuite name=suite>` (tests = workflows run + skipped, `timestamp` = start), one `<testcase classname=suite name=workflow>` per run; a run that did not pass is a `<failure message="[code] Block: message" type=code>` with every step in the body (no failing step: the run's `error`, type = run status); workflows skipped by `stopOnFailure` are `<testcase>` with `<skipped/>`. |
+| `toSuiteHtml(result, options)` | `toHtmlReport` of the suite's runs (one section per workflow) with a suite header (status, workflows, passed / failed / skipped, wall time) and a "not run" section listing skipped workflows. Title `Suite: <name>`. |
+| `toSuiteJson(result, now?)` | `JsonSuiteReport { $schema, schemaVersion, generatedAt, suite: {id?, name, status, startedAt, finishedAt, skipped}, summary: {total, passed, failed, skipped, durationMs}, runs }`. |
+| `SUITE_REPORT_SCHEMA_VERSION` / `SUITE_REPORT_SCHEMA_PATH` | `1` / `docs/guide/suite-report.schema.json` (same generator, run `$defs` shared with the run report). |
 
-Called by: `ReportsPage.tsx`.
+Called by: `ReportsPage.tsx`; the suite reports by `src/browser/suites.ts` (`suiteReports`) and `SuitesPage.tsx`.
+
+## suite
+
+Suites (M4.4): a named, ordered list of workflows run one after the other with one combined report. Types
+`Suite` (saved, in `bf:suites`, `workflowIds` only), `SuiteInput` (inline, from the bridge/CLI: optional
+`workflowIds` and `sources`) and `SuiteResult` live in `src/core/bridgeProtocol.ts`. Running is
+`runSuite` in `src/browser/suites.ts` (saved ids first, then the compiled sources; invalid → `CodedError('config.invalid')` before anything runs).
+
+| Export | Notes |
+| --- | --- |
+| `validateSuite(suite, knownWorkflowIds?, base?)` | `Issue[]`: `suite.invalid`, `suite.name.missing`, `suite.id.invalid`, `suite.workflowIds.invalid`, `suite.sources.invalid`, `suite.empty` (no ids and no sources), `suite.workflow.duplicate`, `suite.workflow.unknown` (only when `knownWorkflowIds` is given). Paths are JSON Pointers (`/workflowIds/2`). |
+| `validateSuites(suites, knownWorkflowIds?)` | Each suite's issues (under `/<index>`) plus `suite.id.duplicate`, `suite.name.duplicate` (case-insensitive). |
+| `normaliseSuites(value)` | Lenient read of stored `bf:suites`: drops non-objects and entries without id, fills "Untitled suite", keeps string ids, `stopOnFailure` only when `true`. |
+| `createSuite(existing, wanted?)` / `findSuite(suites, {suiteId?, name?})` | New suite with a fresh id and a free name ("Suite 2"); lookup by id, else name (case-insensitive). |
+| `moveItem(list, index, ±1)` | Reorder helper for the Suites page. |
+| `isSavedSuite`, `runPassed`, `suiteStatus(runs, skipped)`, `skippedNames(names, ranCount)`, `failingStep(run)` | `passed` only when every workflow ran with status `passed` (failed, interrupted, cancelled all fail the suite); the failing step is the last `failed` one. |
+| `buildSuiteResult({suite, startedAt, finishedAt, runs, skipped})` / `suiteSummary(result)` | `SuiteResult` with computed `status` (`suiteId` only for saved suites); counts with skipped apart and wall-time `durationMs`. |
+
+Called by: `src/browser/suites.ts`, `report.ts`, `SuitesPage.tsx`. Tests: `tests/core/suite.test.ts`, `tests/core/suiteReport.test.ts`, `tests/browser/suites.test.ts`.
 
 ## library
 
@@ -229,13 +254,16 @@ for block types, ports and default configs.
 | `decompile(workflow, registry?): Script \| null` | The graph as a script when it is a tree in the format's sense (one start, no fan-out, joins only after an If, no cycles); verified by compiling back and comparing with `sameScriptGraph`. Uses aliases and shorthands, drops config values equal to the default, keeps `origin` ids (drops uuids and ids a compile would generate). |
 | `sameScriptGraph(a, b, registry, idOf?)` | Same blocks, configs (with defaults), step settings and wiring by port, nodes matched by id (or `idOf`). |
 | `isScriptFile(data)` | `format: "blockflow-script"`, or a `steps` array and no `nodes`. |
-| `continuePort(ports)` | `out`, else `done`, else undefined (If: its branches rejoin). |
+| `continuePort(ports)` | `out`, else `done`, else undefined (If and Switch: their branches rejoin). |
 | `didYouMean(word, candidates)` | Closest candidate within Damerau-Levenshtein distance 2 (its own copy; `suggest.ts` has the shared one). |
 | `SCRIPT_ALIASES`, `SCRIPT_SHORTHAND` | Alias → block type; block type → the config key a bare value fills. |
 
 Wiring: a step connects to the next from its continue port; lists on other ports (`each`, `onError`) end
-where they end; a block without a continue port (If) connects the next step from the end of each branch
-list and from each port that has no list. Issue codes: `script.shape`, `script.version`, `script.empty`,
+where they end; a block without a continue port (If, Switch) connects the next step from the end of each branch
+list and from each port that has no list. Ports come from `nodePorts(def, { config })` with the step's
+settings (defaults filled in), so a Switch's branch keys are its case names plus `default`; an unknown
+key is `edge.port.unknown` with a did-you-mean over them. Switch reserves the names a step uses itself
+(`id`, `step`, `onError`, `switch`) and `out`/`done` (a case named so would turn it into a continue port). Issue codes: `script.shape`, `script.version`, `script.empty`,
 `step.shape`, `node.type.unknown`, `node.id.duplicate`, `edge.port.unknown`, `step.branch.next`,
 `step.onError.conflict` (table in [Workflows as Scripts](Workflows-as-Scripts#script-problems)).
 
@@ -251,7 +279,7 @@ Automatic left-to-right layout, pure and deterministic.
 | Export | Notes |
 | --- | --- |
 | `layoutGraph(nodes, edges, portRank?)` | Map node id → `{x, y}`. Longest-path layers (edges closing a cycle ignored), then per column, left to right, nodes sorted by the average index of their parents plus a slot for the port they hang off (`portRank`), then rows: parents' average row (rounded up the page) when free, else the next free row. A chain is one row; branches open downwards; nothing overlaps. |
-| `layoutWorkflow(workflow, registry?)` | Every node placed. Ports ranked as the blocks declare them, or by `out, true, each, false, done, error` without a registry. |
+| `layoutWorkflow(workflow, registry?)` | Every node placed. Ports ranked as the blocks declare them (`nodePorts` with the node's config: a Switch's cases in row order, `default` last), or by `out, true, each, false, done, error` without a registry. |
 | `LAYOUT_X`, `LAYOUT_Y` | 260 and 140 px. |
 
 Called by: `compileScript`, `parseImport` (graph files without positions), the editor's **Tidy up**.
@@ -291,7 +319,7 @@ Exports a workflow as a Playwright test. See
 | Export | Notes |
 | --- | --- |
 | `ExportOptions { registry, lookup?(id) }` | `lookup` resolves Run Workflow targets. |
-| `toPlaywrightLocator(locator, base)` | Per [locator step](#locatorsyntax): `css` → `.locator()` (`>>>` dropped, Playwright CSS pierces shadow roots), `xpath` → `.locator('xpath=…')`, `text/label/placeholder/alt/title` → `getByX` (quoted = `exact: true`, `/re/` = regex), `testid` → `getByTestId`, `frame` → `frameLocator`, `nth` → `first()/last()/nth()`, `role` → `getByRole` with `name`, `exact`, `checked`, `level`. |
+| `toPlaywrightLocator(locator, base)` | Per [locator step](#locatorsyntax): `css` → `.locator()` (`>>>` dropped, Playwright CSS pierces shadow roots), `xpath` → `.locator('xpath=…')`, `text/label/placeholder/alt/title` → `getByX` (quoted = `exact: true`, `/re/` = regex), `testid` → `getByTestId`, `frame` → `frameLocator`, `nth` → `first()/last()/nth()`, `role` → `getByRole` with `name`, `exact`, `checked`, `pressed`, `expanded`, `selected`, `disabled`, `level`, `includeHidden`; filters → `.filter({ hasText | hasNotText | has | hasNot | visible })` (`has` locators built from the page or the current `frameLocator`; quoted `has-text` → `/^…$/`); `A \|\| B` → `A.or(B)`. |
 | `workflowToPlaywright(workflow, options)` | Full `.spec.ts`: one `test()` with the `page`, `context` and `request` fixtures, a `tabs` map and a mutable `data` object; called workflows as functions; helper functions (`render`, `evaluate`, `listAt`, `compare`, `parseRows`, `urlPattern`, `retry`, `waitForResponse`, `waitForPopup`, `answerDialogs`, `fileFromUrl`, `setField`, `selectByText`, `read`, `peek`, `extractList`, `extractTable`…) and the inlined runtime appended. |
 
 How it walks: from every root, depth-first along edges (`Writer.walk`); a node already on the current path
@@ -299,13 +327,24 @@ writes a "loop back … not exported" comment. Each step writes only its own sta
 for the step settings: `retries` → `retry(n, async () => …)`, `onError: 'continue'` → `try/catch` that
 logs, `onError: 'port'` with an error edge → `try/catch` running the error branch and an `if (okN)` around
 the normal continuation; `timeoutSeconds` → `{ timeout }` on the action or matcher; `disabled` → a comment.
-If → `if/else`; For Each, Repeat, Paginate → `for` loops with `each` inside and `done` after (For Each and
-Repeat restore the input afterwards). Triggers (a root Timer, Schedule, Page Visited, Context Menu, Watch
+If → `if/else`; Switch → `const switchValueN = …` and an `if / else if` chain over its cases in order
+(`else` for `default` when connected); For Each, Repeat, Paginate → `for` loops with `each` inside and
+`done` after (For Each and Repeat `times` restore the input, Repeat adds `iterations`). Repeat until/while
+→ `for (;;)` with the condition (`compare` on rendered templates, against `data` as the round left it)
+checked after (until) or before (while) each round, and `max` → `throw` (or `break` with `failAtMax: false`). Triggers (a root Timer, Schedule, Page Visited, Context Menu, Watch
 Element) become comments; a fed Timer is `page.waitForTimeout`; unknown blocks become
 `// BlockFlow-only:` comments. Templates: any `{{…}}` → `render("…", data)` (BlockFlow's own
 `template.ts`, with `{ ...data, secret: SECRETS }` and `SECRETS` read from `process.env`). Assert uses
 web-first matchers for equals / not-equals / matches (and contains for text), `expect.poll` around
-`compare` for the rest. Open Tab `where: current/workflow` reuses `page`.
+`compare` for the rest; Assert `console-errors` becomes a "not exported" comment. Route, HAR Record,
+Emulate and Clear Site Data are not exported either: each writes
+`// BlockFlow-only: <label> is not exported; implement Playwright routing/context options explicitly.`
+Open Tab `where: current/workflow` reuses `page`. Screenshot with `compare` (M5.3) →
+`await expect(page | locator.first()).toHaveScreenshot("<node id>.png", { fullPage?, threshold?, maxDiffPixelRatio?, mask: [locators] })`
+(threshold only when not the shared default 0.2); mask rectangles and `updateBaseline` become `// BlockFlow-only:` comments.
+Assert `aria-snapshot` (M5.4) → ``await expect(locator.first() | page.locator('body')).toMatchAriaSnapshot(`…`)`` with the
+template re-rendered by `renderAriaTree(…, { playwright: true })` (refs and locator hints gone; BlockFlow-only states left out
+with a `// BlockFlow-only: [required] …` comment); a templated `expected` is passed as `render(…)`.
 
 ### playwrightRuntime
 
@@ -369,8 +408,67 @@ Playwright exporter. No DOM.
 | --- | --- |
 | `class LocatorSyntaxError` | Empty or malformed locator. |
 | `LocatorStep { engine, body }` | |
-| `ENGINES` | `css`, `text`, `role`, `label`, `placeholder`, `testid`, `alt`, `title`, `xpath`, `nth`, `frame`. |
-| `parseLocatorSteps(source)` | Splits on `>>` outside quotes and brackets (leaves the shadow-piercing `>>>` alone). `engine=body` for known engines; else `//…` or `(//…` → xpath, a double-quoted string → text, anything else → css. |
+| `ENGINES` | `css`, `text`, `role`, `label`, `placeholder`, `testid`, `alt`, `title`, `xpath`, `nth`, `frame`, plus `FILTERS`. |
+| `FILTERS` | `has-text`, `has-not-text`, `has`, `has-not`, `visible`: steps that narrow the matches so far. |
+| `splitAlternatives(source)` / `parseLocatorAlternatives(source)` | `A \|\| B` split outside quotes and brackets (`\|\|` binds loosest); the second also parses each into steps. |
+| `parseLocatorSteps(source)` | One alternative. Splits on `>>` outside quotes and brackets (leaves the shadow-piercing `>>>` alone). `engine=body` for known engines; a bare `visible` → the visible filter; else `//…` or `(//…` → xpath, a double-quoted string → text, anything else → css. |
+| `nestedLocator(body)`, `visibleFilter(body)` | The inner locator of `has=`/`has-not=` (unquoted when fully quoted); `visible=` as a boolean (throws for anything but true/false). |
+| `ROLE_OPTIONS`, `ROLE_STATES`, `parseRoleSelector(body)`, `roleState(option)`, `unquoteValue(value)` | `role=` options parsed once for the resolver, the checker and the exporter: unknown options, bad state values and non-number levels throw `LocatorSyntaxError`. |
+
+## network
+
+Browser-free contracts for the M3 `Host.network` / `Host.environment` members
+([Core Engine: The Host interface](Core-Engine#the-host-interface)); types only, no code.
+
+| Type | Shape |
+| --- | --- |
+| `RouteRule` | `{ url, method?, action: fulfill/abort/continue/modify/redirect, status?, headers?, body?, redirectUrl?, delayMs? }` |
+| `RouteOptions` / `RouteResult` | `{ action: add/clear, rules, backend: auto/cdp/dnr }` / `{ rules (count), backend: cdp/dnr }` |
+| `ConsoleEntry` | `{ level, text, timestamp, url? }`; also stored on `StepRecord.console` |
+| `HarLog` / `HarResult` | `{ log: { version, creator, entries } }` / `{ recording, har?, truncated? }` |
+| `EmulateOptions` | `{ action: set/clear, device: ''/iphone/pixel/ipad/desktop, width?, height?, deviceScaleFactor?, userAgent?, locale?, timezone?, latitude?, longitude?, accuracy?, colorScheme?, reducedMotion?, offline? }` |
+| `ClearSiteDataOptions` | `{ origins: string[] }` |
+
+Validation lives with the blocks (`parseRouteRules`, `dnrCompatible`, `emulateProblems`, `parseSiteOrigins`,
+see [Block Internals](Block-Internals)); `src/browser` re-validates with the same functions.
+
+## pixelDiff
+
+M5.3 pixel comparison, pure (RGBA in, counts and a diff picture out; the browser decodes PNGs).
+
+| Export | Notes |
+| --- | --- |
+| `pixelDiff(expected, actual, width, height, options?)` | Both buffers must be `width*height*4` bytes (throws otherwise; compare sizes first). Per pixel: byte-equal fast path (Uint32 views when aligned), else a YIQ colour distance of the colours blended onto white against `35215 * threshold²` (`threshold` 0..1, default 0.2). A differing pixel that looks anti-aliased (≤ 2 equal neighbours, both a darker and a brighter neighbour, and that neighbour a solid area in both pictures) counts as `antialiasedPixels`, not `diffPixels`, unless `includeAA`. `mask` rectangles (image pixels, clipped, fractional edges rounded outward) are skipped. Returns `{width, height, diffPixels, antialiasedPixels, maskedPixels, diffRatio (of unmasked pixels), bounds?, diff?}`; `diff` (unless `diffImage: false`): faded grey copy, red = differs, yellow = anti-aliasing, blue = masked. About 30 ms for 1300×850 in Node (the test bounds it at 1.5 s). |
+| `PixelRect`, `PixelDiffOptions`, `PixelDiffResult` | Types. |
+
+## visual
+
+M5.3 contract between the Screenshot block and `Host.visual` ([Browser Host: visual.ts](Browser-Host#visualts-m53)).
+
+| Export | Notes |
+| --- | --- |
+| `VisualHost { compare(request): Promise<VisualCompareResult> }` | `Host.visual` (optional; the block fails with `config.invalid` without it). |
+| `VisualCompareRequest` | `{runId, workflowId, nodeId, tabId, screenshotId, area, locator?, threshold, maxDiffRatio, mask: VisualMask[], updateBaseline, timeoutMs}` |
+| `VisualCompareResult` | `{status: baseline-saved/baseline-updated/match/mismatch, comparisonId, width, height, diffPixels, diffRatio, baselineId?, diffId?, baselineSize?, missingMasks?}` |
+| `VisualMask` | `{rect}` (CSS pixels from the picture's top-left) or `{locator}` |
+| `parseMaskRows(rows)` | The block's `mask` rows `{region}` → masks + one message per bad row: four numbers = a rectangle (x, y ≥ 0, width, height > 0), else a locator checked with `locatorProblem`. |
+| `parseRect`, `toImageRect(box, origin, scale)`, `scaleRect`, `formatRatio` | Helpers (mask placement, messages). |
+
+## ariaSnapshot
+
+M5.4: the templates of Assert `aria-snapshot`, Playwright's `toMatchAriaSnapshot` semantics over the
+[snapshot op](Page-Protocol#the-snapshot-op)'s outline. Template and outline are parsed into the same tree
+(`AriaNode` = `AriaRole { role, name?, checked?, disabled?, expanded?, level?, pressed?, selected?, url?, extra?, mode?, children, line }`
+or `AriaText { text: { raw, normalized }, line }`; the root is `role: 'fragment'`).
+
+| Export | Notes |
+| --- | --- |
+| `parseAriaTemplate(text)` | YAML-like lines `- role "name" [state]`, `: value` or `:` + nested lines (two-space indent; the common indent is removed, so a template pasted from a Playwright test works), `- text: …`, `- /url: …`, `- /children: contain/equal/deep-equal`, whole-line `#` comments, YAML `'…'`/`"…"` quoting of a value or of a whole line. Names `"…"` (JSON escapes, whitespace collapsed) or `/regex/` (no flags). States: `checked`/`pressed` (true/false/mixed), `disabled`/`expanded`/`selected` (true/false), `level`. Snapshot annotations are accepted so pasted outline lines work: `[ref=…]` and a trailing `locator=…` are dropped, `[url=…]` = `/url`, `[value=…]` = the value, `[required]`/`[password]`/`[shadow]`/`[frame]`/`[cross-origin]`/`[type=…]`/`[src=…]`/`[options=…]` go to `extra`. A parent line needs no trailing `:` (the outline has none). Throws `AriaTemplateError { reason, line, column }` (1-based, as written) on anything else, e.g. unknown states, `[active]`/`[invalid]` (Playwright states the outline does not record), regex flags, tabs, misaligned siblings, a line nested under a value or a text. |
+| `ariaTemplateProblem(text)` | The error message or null (Assert's `validate`). |
+| `parseAriaOutline(snapshot, elements?)` | The `snapshot` op's text → tree; `elements` gives each ref's exact locator so ` locator=…` is cut exactly (else at the last ` locator=`). Inline text and `[value]` become a text child (as Playwright shows a field's value); the `- … truncated` line sets `truncated`. |
+| `matchAriaSnapshot(outline, template)` | `{ pass, message, actual }`. Playwright's algorithm: one top-level line is searched for anywhere (`matchesNodeDeep`); several must be direct children, in order, of one node; children by greedy subsequence (`containsList`) unless `/children: equal` (same list) or `deep-equal`. Names exact or regex (search); text equal after normalising, or equal to the raw text, or `/regex/`; a name or text the outline cut at 100/120 characters ("…") matches by prefix. Unlisted states are not checked; a listed `=false` passes when the outline shows no such state (it omits false ones), except `[expanded=false]`, which the outline shows. `message`: the template line that found nothing, the closest node (same role, best name/state/children score) with what differs, or "the order differs", and up to 20 lines of the page node it looked in. `actual`: the page in template form. |
+| `renderAriaTree(root, { playwright? })` | Tree → template text (keys and values quoted with Playwright's `yamlStringNeedsQuotes` rules); with `playwright`, `extra` states are left out and returned in `dropped`. Used for messages, `actual` and the Playwright export. |
+| `normalizeAriaText(text)` | Zero-width characters dropped, whitespace collapsed, trimmed. |
 
 ## See also
 

@@ -77,7 +77,7 @@ block calls whatever URL *you* give it.)
 
 | Permission | What BlockFlow uses it for |
 | --- | --- |
-| Access to all sites (`<all_urls>`) | Reading and acting on the pages your workflows name. A prototype choice; asking per workflow is planned (see [Roadmap](Roadmap)) |
+| Site access (optional, per workflow) | Reading and acting on the pages your workflows name. Nothing is granted at install: when you run or switch on a workflow, BlockFlow asks for the sites it uses (or **Grant access** on the workflow). Background runs (timers, Watch Element) cannot show a prompt, so they fail with `permission.missing` until you granted the site. Full list with reasons: [PRIVACY](https://github.com/akibh-dev/blockflow/blob/main/docs/PRIVACY.md) |
 | `tabs` | Opening, switching and closing tabs; reading their URL and title; screenshots |
 | `scripting` | Putting the page agent, the element picker and the recorder into a page when needed. Nothing is injected into pages otherwise |
 | `storage`, `unlimitedStorage` | Workflows, run history, logs, secrets; screenshots and datasets can grow past the default quota |
@@ -91,15 +91,23 @@ block calls whatever URL *you* give it.)
 
 ### Optional permissions (asked only when you need them)
 
-Two permissions come with a strong install warning, so BlockFlow asks for them only when you use the
-feature. Browsers only show the prompt after a click, so you grant them from the editor:
+Some permissions come with a strong install warning or reach beyond pages, so BlockFlow asks for them
+only when you use the feature. Browsers only show the prompt after a click, so you grant them from the editor:
 
 | Permission | Feature | How to grant |
 | --- | --- | --- |
 | `debugger` | **Use real mouse and keyboard** for sites that ignore synthetic clicks and typing; also screenshots of background tabs | Select the block, open **Step settings**, tick **Use real mouse and keyboard (debugger)**. The browser asks; accept. While it acts, Chrome shows a "BlockFlow started debugging this browser" bar. |
+| `cookies` | The **Cookies & Storage** block on cookies (read HttpOnly cookies, set, delete, clear) | Add a Cookies & Storage block with "In: cookies". The settings panel shows "Needs the **cookies** permission…" with a **Grant** button. Chrome and Firefox. localStorage / sessionStorage need nothing. |
+| `debugger` (again) | **Screenshot** of the full page or an element, **Wait For** with "Capture the response body", **Route** mocking/modifying (CDP), **Emulate**, **HAR Record**, **Assert** on console errors | The Grant button on those blocks (Chromium only; Firefox takes these screenshots without it). |
+| `declarativeNetRequest` | **Route** with browser rules: block (abort) or redirect requests in the workflow's tab | The Grant button on the Route block (shown for "browser rules", or "automatic" when every rule is abort/redirect without a delay). Chrome and Firefox; on Firefox it is granted at install (Firefox does not allow asking for it later), so no Grant button appears. |
+| `browsingData` | The **Clear Site Data** block: deletes cookies, local storage, IndexedDB, Cache Storage and service workers of the listed sites (cookies for their whole registrable domain) | The Grant button on the block. Chromium only. |
 | `userScripts` | The **Run Script** block | Add a Run Script block. The settings panel shows "Needs the **userScripts** permission…" with a **Grant** button. Then, in `chrome://extensions` → BlockFlow → Details, switch on **Allow User Scripts** (on some Chrome versions this is the Developer mode switch instead). Needs Chrome 135 or newer. |
 
-Both are Chromium only. In Firefox the Grant button explains that the browser does not offer them.
+`debugger`, `userScripts` and `browsingData` are Chromium only: in Firefox the Grant button explains that
+the browser does not offer them (the Screenshot block does not show it there); Firefox's `browsingData`
+cannot filter by exact origin, so the build does not ask for it. `cookies` and `declarativeNetRequest` work
+in both; Firefox asks for `declarativeNetRequest` at install ("Block content on any page") because it cannot
+be an optional permission there.
 
 To take a permission back: `chrome://extensions` → BlockFlow → Details → Permissions / Site access.
 

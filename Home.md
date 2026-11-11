@@ -5,7 +5,7 @@ connecting **blocks** in a visual editor or by writing the same workflow as a **
 **Playwright-compatible automation in your browser**, usable by people through the editor and by LLMs
 through well-defined scripts.
 
-> **Status:** v0.2.0. 43 blocks, editor, recorder and reports; verified in Chromium, Brave and Firefox, with e2e tests for every block. See the [Roadmap](Roadmap).
+> **Status:** v1.0.0 (M3 network and environment, M4 outside access, M5 debugging and visual, M6 encrypted secrets, per-workflow site access, store packaging). 53 blocks, editor, recorder and reports; verified in Chromium, Brave and Firefox, with e2e tests for every block. See the [Roadmap](Roadmap).
 
 ## Using BlockFlow
 
@@ -44,6 +44,7 @@ What every module does, how the pieces talk, and how to change them safely. Read
 | Browser side (`src/browser`, `src/shared`) | [Background Worker](Background-Worker) · [Browser Host](Browser-Host) · [Scheduling and Timers](Scheduling-and-Timers) · [Message Protocol](Message-Protocol) · [Storage Keys](Storage-Keys) |
 | In the page (`src/dom`) | [Page Agent](Page-Agent) · [Locators](Locators) · [Picker and Recorder](Picker-and-Recorder) |
 | Editor (`src/entrypoints/editor`) | [Editor](Editor) · [Editor Components](Editor-Components) |
+| Outside access (`packages/`) | [Bridge](Bridge) · [MCP Server](MCP-Server) · [CLI](CLI) |
 | Project | [Testing](Testing) · [Build and Release](Build-and-Release) · [Tooling and Scripts](Tooling-and-Scripts) |
 
 Before you touch anything, know these rules from [CLAUDE.md](https://github.com/akibh-dev/blockflow/blob/main/CLAUDE.md):

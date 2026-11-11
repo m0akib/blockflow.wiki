@@ -82,6 +82,16 @@ against real Chromium.
 | [core/guideExamples.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/guideExamples.test.ts) | Every `docs/guide/examples/*.blockflow.json`, and every complete JSON example in `docs/guide/README.md`, imports with `parseImport` with no issues at all (strict check) and no editor validation errors |
 | [core/script.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/script.test.ts) | Script format: aliases, shorthands, If rejoin, loop and error branches, ids, issue codes and JSON Pointer paths, several scripts per file, `parseImport` of scripts, `decompile` (and when it returns null) |
 | [core/layout.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/layout.test.ts) | Auto-layout: chains in one row, If and loop port order, joins, several starts, cycles, no overlaps on a random DAG |
+| [core/route.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/route.test.ts) | Route block: malformed JSON, unknown keys, bad patterns/status/headers refused; unsupported combinations (`dnr` with mocks); templates kept and methods upper-cased; the permission per backend; what reaches `network.route` |
+| [core/environment.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/environment.test.ts) | Emulate (options passed through, incomplete viewport/coordinates, scale, locale, timezone; templates checked after rendering; `clear` ignores old settings) and Clear Site Data (explicit origins, normalised and deduplicated) |
+| [core/telemetry.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/telemetry.test.ts) | HAR Record start/stop, dataset and download, start refusing destinations, secrets masked before export; Assert `console-errors`; console entries in the JSON and HTML reports |
+| [browser/routes.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/routes.test.ts) | CDP routes on a fake `CdpSend` (newest match, method, Unicode bodies, modify, delayed requests aborted on cleanup, interception errors fail the request, partial installation, backend switch) and DNR routes on a fake `DnrPort` (stale reserved ids removed, tab-scoped rules and priorities, missing permission, closing during preparation) |
+| [browser/environment.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/environment.test.ts) | Emulation commands for presets and each setting, reset of earlier overrides, rollback on a failed command, detached cleanup; Clear Site Data's exact filter, Firefox refusal, missing `browsingData` |
+| [browser/telemetry.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/telemetry.test.ts) | Console capture (attach deduplicated, innermost step, exceptions, pre-run replays dropped, limits per tab and step, cleanup) and HAR (no headers/cookies/bodies/URL credentials, redirects and failures, truncation, restart) |
+| [browser/m3Host.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/m3Host.test.ts) | `createRunHost`: console setup on every run CDP call, every feature cleanup before debugger release even when one rejects, late calls refused, tab claims between concurrent runs released after failure |
+| [core/pixelDiff.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/pixelDiff.test.ts) | M5.3 `pixelDiff`: identical pictures, a changed block (count, bounds, red), threshold, transparency on white, masks (clipped, fractional, ratio of unmasked pixels), anti-aliasing (yellow, `includeAA`), unaligned buffers, a 1300×850 timing bound; `parseRect`, `parseMaskRows`, `toImageRect`, `formatRatio` |
+| [core/visualBlock.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/core/visualBlock.test.ts) | M5.3 Screenshot `compare` through FakeHost's in-memory baselines: first run saves, same look matches, changed look fails `visual.mismatch`, `maxDiffRatio`, `updateBaseline`, element area, no `Host.visual`, strict validation, export to `toHaveScreenshot` |
+| [browser/visual.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/visual.test.ts) | M5.3 `createVisual` on injected deps: baseline per (workflow, node), match, mismatch with baseline copy + diff, size change, `updateBaseline`, masks (pixel ratio, every match, full-page scroll, element origin, missing ones), `acceptBaseline` |
 | [browser/hybridScheduler.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/browser/hybridScheduler.test.ts) | Timers ≥ 30 s (alarms), < 30 s (in-memory + keep-alive), clearing, worker restart, end to end with the engine. Uses local `FakeClock`, `FakeAlarms`, `MemoryTimerStore`. See [Scheduling and Timers](Scheduling-and-Timers) |
 | [dom/agent.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/dom/agent.test.ts) | Page agent ops: click, fill/type, select/check/press, read/wait/detect-form, scraping, frames, upload and locate. See [Page Agent](Page-Agent) |
 | [dom/snapshot.test.ts](https://github.com/akibh-dev/blockflow/blob/main/tests/dom/snapshot.test.ts) | The `snapshot` op: roles, names, flags and working locators, hidden elements skipped, shadow roots (slots), same-origin and cross-origin frames, the line cap, a part of the page, speed on 100 identical rows; error codes of agent answers (strict with `matches`, waits, wrong element type, invalid locator) |
@@ -142,7 +152,11 @@ capability **records** what it was asked in a public array and **answers** throu
 | `notifications` | `notify` |
 | `dialogSettings`, `scripts` | `page.dialogs`, `page.runScript` |
 | `screenshotsTaken` | `screenshots.capture` (returns `shot-1`, `shot-2`, …) |
+| `screenshotRequests` | `screenshots.take` (returns `block-shot-1`, … 800×600, full page 800×2400) |
+| `cookieJar` | `cookies.get/set/remove`: cookies by origin |
 | `downloaded` | `downloads.save` |
+| `pageDownloads`, `downloadReads` | `downloads.waitFor` consumes `pageDownloads` (with an optional `content` for `readText`); `readText` calls |
+| `sentRequests`, `responseOptions` | `tabs.waitForRequest` consumes `sentRequests`; options passed to `waitForResponse` (`responses` entries may carry `method` and `body`) |
 | `prompts` | `prompt.ask` messages |
 | `sleeps` | Every `host.sleep(ms)` (timeouts, retry backoff, Assert polling) |
 | `scheduler.timers`, `state.data` | Pending timers and block state |
@@ -219,7 +233,8 @@ machines), use another browser, e.g. Playwright's Chromium from `npx playwright 
 ### The e2e build
 
 With `BF_E2E=1`, [wxt.config.ts](https://github.com/akibh-dev/blockflow/blob/main/wxt.config.ts) writes to `.output-e2e/` (never mixed up with the build
-you load by hand) and moves `debugger` and `userScripts` from `optional_permissions` into `permissions`,
+you load by hand) and moves the optional permissions into `permissions` (`cookies` and
+`declarativeNetRequest` everywhere; `debugger`, `userScripts` and `browsingData` on Chromium only),
 because an automated browser cannot click the permission prompt. See [Build and Release](Build-and-Release).
 
 It also defines `import.meta.env.BF_E2E` (`true` only in this build) for test-only hooks, which compile out of
@@ -245,7 +260,7 @@ A spec that throws is reported as `<name>: spec crashed` and the run goes on wit
 | Serve fixtures | `startServer()` from `server.mjs` on `127.0.0.1:<random port>` |
 | Launch | `chromium.launchPersistentContext` (playwright-core) with a temp profile, `--load-extension`, headed by default; `BF_HEADLESS=1` adds `--headless=new` |
 | Find the extension | Waits for the service worker; its URL gives the extension id; opens `chrome-extension://<id>/editor.html` |
-| Run a workflow | `run(wf)` sends `{ type: 'bf:run-workflow', workflow }` from the editor page, then polls `bf:runs` in `chrome.storage.local` every 200 ms until a finished run appears (90 s limit). See [Message Protocol](Message-Protocol) and [Storage Keys](Storage-Keys) |
+| Run a workflow | `run(wf)` sends `{ type: 'bf:run-workflow', workflow }` from the editor page, then polls `bf:runs` in `chrome.storage.local` every 200 ms until a finished run of that workflow appears that was not there before the call (so running the same workflow twice in a row gets the second run; 90 s limit). See [Message Protocol](Message-Protocol) and [Storage Keys](Storage-Keys) |
 | Seed state | `seedWorkflows(list)` closes the editor (it saves on close), writes `bf:workflows`, reopens it. Secrets go to `bf:secrets` |
 | First-run card | Sets `bf:onboarding` to dismissed before the editor opens, so the "Try it" card does not cover the canvas (the `editor-ux` spec brings it back) |
 | Report | `check(name, ok, detail)` prints ✓/✗; exit code 1 if any check failed. Last check: no uncaught errors in the editor page. |
@@ -270,6 +285,29 @@ Scenarios by spec:
 | Phase E | `login.html`, `welcome.html`, `table.html` | Recorder → blocks and replay, Pick on page with alternatives, undo/redo/copy/paste, templates, `{{` autocomplete, Page Visited trigger |
 | **harder-pages** | | |
 | Phase F | `upload.html`, `popup.html`, `dialogs.html`, `/frames.html` + `frame-inner.html`, `api.html`, `trusted.html`, `login.html` | Upload File, Wait for Popup (`window.open`, `target=_blank`), Dialogs, same- and cross-origin iframes, Wait For response, real (trusted) input via debugger, background-tab screenshot, Run Script (passes or explains Chrome 135+), Playwright export run with `npx playwright test` |
+| **m2-actions** | | |
+| Click options | `clicks.html` | `button` middle (auxclick), `modifiers`, `position` (measured from the padding box, as Playwright), `clickCount` 3 (detail 1–3, dblclick), right-click; synthetic and real input (`isTrusted`, Chrome's own right-click order) |
+| Element Action | `clicks.html` | focus, clear (`change` with the empty value), blur, a CustomEvent with templated JSON `detail`, a built-in `click` with its init, scroll into view |
+| Drag | `dnd.html` | An HTML5 sortable list reorders and a pointer-capture slider moves to 75, synthetic (`dragMode` html5 / pointer) and with real input (CDP drag interception; trusted `dragstart` and `pointerdown`) |
+| Drop zone, upload from data | `upload.html` | Upload File `target: dropzone` (text, and a `data:` URL), HTTP Request `responseType: base64` → Upload File `source: data` with `{{body64}}` and `{{mime}}` |
+| **m2-browser** | | |
+| M2.7, M2.8, M2.10, M2.13 | `m2-browser.html`, `/export.csv`, `/login-cookie`, `/whoami` | Wait for Download of a CSV link (rows into a dataset) and of a page-made `blob:` JSON file; Screenshot visible (background tab), full page (taller than 2600 px), element (300×120 card), stored as PNG in IndexedDB; Cookies & Storage reading an HttpOnly cookie, setting one the server then receives, delete, clear; local/session storage set/get/delete/clear; Wait For request (POST body), response with a method filter and a captured body; the same blocks exported to Playwright and run with `npx playwright test` |
+| **m3-sessions** | | |
+| Run-scoped debugger | `trusted.html` | One attachment shared by real input, screenshots and asserts across steps; released after success, failure, cancellation and an API detach; the report's debugger marker |
+| **m3-route** | | |
+| Route | `m3-route.html` (`/api/m3-mock`, `/api/m3-redirect`, `/api/m3-later`, `POST /api/save`) | CDP fulfill (method, newest match, Unicode body, status, headers), CDP modify changes what the server receives, `clear` restores real traffic, abort; browser rules (DNR) block and redirect without CDP and are gone after the run |
+| **m3-environment** | | |
+| Emulate, Clear Site Data | `geo.html` (geolocation granted by the harness) | iPhone preset (viewport, pixel ratio, UA), locale, timezone, dark scheme, reduced motion, coordinates; reset at run end and after a failed run; offline then explicit clear; Clear Site Data removes cookies, localStorage, IndexedDB and Cache Storage of the exact origin and keeps the extension's run data |
+| **m3-telemetry** | | |
+| HAR, console | `m3-telemetry.html`, `/export.csv?token=…` | HAR start/stop with request metadata, auth header/body/cookies left out and `token` redacted, entries saved as a dataset; `console.error` and an uncaught exception on the step; Assert `console-errors` `equals 0` fails |
+| **m5-visual** | | |
+| M5.3 | `visual.html` (`?v=2` moves/recolours `#hero`, `?clock=…`, `?badge=…`) | Screenshot `compare` on the visible area, an element and the full page: first run stores the baselines, the same page matches with 0 pixels, changes under masks (locator, rectangle, locator inside an element shot) pass, the changed page fails with `visual.mismatch` and stores baseline / actual / diff PNGs, `bf:accept-baseline` answers `bf:baseline-accepted`, then the new look passes that block (others keep their own baseline) and the old look fails |
+| **m6-secrets** | | |
+| M6.1 | `login.html`, editor Secrets page | Protect with a passphrase: `bf:secrets` holds no plaintext; a workflow with `{{secret.loginPassword}}` passes; dropping the session key (a browser restart) makes the run fail as locked with no steps; unlocking in the editor makes it pass again |
+| **m6-hosts** | | |
+| M6.2 | `login.html` | **Needs `BF_E2E_NO_HOSTS=1 npx wxt build` and `BF_EXTENSION_DIR=.output-e2e-nohosts/chrome-mv3`** (skips itself on the normal e2e build): no `host_permissions` in the manifest, the editor offers "Grant access" for 127.0.0.1, a page step fails with `permission.missing` naming the site, Open Tab still works. The browser's permission prompt is a manual step: `docs/manual-test/M6-permissions.md` |
+| **m6-perf** | | |
+| M6.5 | generated 500-block chain | Opens in under 5 s (about 2.4 s measured; 3.8–4.9 s before `onlyRenderVisibleElements`), only the blocks in view are drawn, fit view draws more, one drag saves once and within 2 s (about 1.1 s), renaming stays under 1 s. `BF_PERF_SLACK=2` doubles the limits for a slow machine |
 | **scripts** | | |
 | M1.2 | `table.html` + editor UI | Importing a `.script.json` through the Import button: blocks laid out (If rejoin), the run passes; Export as script enabled; Tidy up after a drag puts the blocks back on the grid, and Undo reverts it |
 | **blocks-coverage** | | |
@@ -289,6 +327,7 @@ Scenarios by spec:
 | Error codes | `snapshot.html` | `locator.not-found` (with locator and page URL), `locator.strict` (two `matches`), `element.disabled`, `assert.failed` (with locator), `timeout` (text never shown), `locator.invalid`; Export JSON has `schemaVersion` 1 and the codes |
 | 📸 Snapshot page | `snapshot.html` | The Open Tab button copies the outline with the title/URL header (the clipboard write is captured in the page: Playwright cannot grant clipboard access to an extension origin) |
 | Editor UX (`editor-ux`) | editor UI; `docs/manual-test/playground.html` via `scripts/playground.mjs` on port 7357 | In-editor toasts and confirm/input dialogs (no native ones), the All workflows switch and Turn all on with a problem workflow, `bf:state` cleanup on delete, recorder start-URL check, real-input setting only on page actions, undo per workflow, paste at the mouse, the Try it card and the playground template passing |
+| Flow control (`m2-flow`) | editor UI | A Switch shows one handle per case plus `default`; a connection dragged from a case handle is saved with that port; adding a case adds a handle; renaming a case key by key keeps its connection; a run goes out of the matching case only, or `default`; removing a case removes its handle and connection. Repeat until stops when the condition holds on what the round produced, and fails at `max` |
 | Import checking (`import-check`) | editor UI | Importing a broken file (unknown type, mistyped config key) opens the issues dialog with each code, JSON path and did-you-mean and imports nothing; a file with only warnings imports and its toast's Details lists `page.no-tab`; Escape closes the dialog |
 | Authoring evals (`evals`) | every page used by [tests/evals/tasks.json](https://github.com/akibh-dev/blockflow/blob/main/tests/evals/tasks.json) | Each reference solution in `tests/evals/solutions/` is imported through the editor (compiled and checked), run, and scored with its task's checks (`status`, `output` at a dot path, `step-type`); the scorer the M4 CLI will reuse |
 
@@ -329,6 +368,10 @@ Exports `PASSWORD` (`Op3n-Sesame!`, the only password the fixture login accepts)
 | `meta.html` | Title, description and Open Graph meta, canonical link, `lang="en-GB"`, two JSON-LD blocks (one invalid), two links; sets localStorage `theme`/`cart`, sessionStorage `visit`, cookies `currency`/`consent` |
 | `keys.html` | Search form (`label=Search`) whose submit writes `submitted: <value>` to `#status`; selecting the field writes `selected N of M` |
 | `ticker.html` | `#price` counts up from 100 every 1.5 s, by itself |
+| `m3-route.html` | Buttons that fetch `/api/m3-mock`, `/api/m3-redirect`, `/api/m3-later` and POST `/api/save`, each writing the outcome to `#…-result` (Route) |
+| `geo.html` | `#read` → `#state` (viewport, pixel ratio, UA, locale, timezone, media, online), `#locate` → `#location`, `#network` fetch → `#network-result` online/offline, `#seed` writes a cookie, localStorage, IndexedDB and Cache Storage entry that `#storage` reads back (Emulate, Clear Site Data) |
+| `visual.html` | Fixed blocks with no fonts or animation (pixel-identical renders); `?v=2` moves and recolours `#hero`, `?clock=…` changes `#clock`'s text, `?badge=…` the colour of `#badge` inside `#card` (Visual comparison) |
+| `m3-telemetry.html` | `#console` logs an error, `#exception` throws, `#fetch` requests `/export.csv?token=…` with an `Authorization` header (HAR, console) |
 
 ## Firefox e2e (tests/e2e/firefox.mjs)
 
@@ -343,9 +386,15 @@ register a bridge content script on `http://127.0.0.1/*`
 `{ bfE2e, op, arg }` (`send` a runtime message, `get` from `storage.local`, `ping`) and the bridge answers.
 Workflows run through `bf:run-workflow`, exactly like the Chromium specs.
 
-The 14 checks cover forms, HTML parsing without an offscreen document, `storage.session` watch tabs,
-upload, popups, dialogs, IndexedDB datasets, in-run delays, screenshots on failure, Notify, and the
-"Chromium only" errors for Run Script and real input. CI runs it in the `e2e-firefox` job.
+The checks cover forms, HTML parsing without an offscreen document, `storage.session` watch tabs,
+upload, popups, dialogs, IndexedDB datasets, in-run delays, screenshots on failure, Notify, the
+"Chromium only" errors for Run Script, real input and response bodies, and M2: Wait for Download (real file
+names, CSV and `blob:` JSON), Screenshot in all three areas through `tabs.captureTab`, Cookies & Storage,
+Wait For request, locator filters and role states, the new Assert subjects, click options, Element Action
+(focus in a background tab, a CustomEvent), synthetic Drag (HTML5 list and pointer slider) and a drop zone,
+and M3: Route with browser rules (`backend: dnr`) blocks and redirects, while Route `cdp`, Emulate, HAR
+Record, Assert `console-errors` and Clear Site Data each fail with `permission.missing` naming Chromium.
+CI runs it in the `e2e-firefox` job.
 
 ## Manual test pages
 
@@ -359,6 +408,20 @@ on the stable line. Results of manual runs are logged in README
 [What has been verified](https://github.com/akibh-dev/blockflow/blob/main/README.md#what-has-been-verified).
 
 ## CI
+
+M3 session groundwork adds `tests/browser/cdpSessions.test.ts` (injected transport, reference counts,
+overlapping owners, failed/late acquisition, domain enables and detach races), `tests/browser/cdp.test.ts`
+(optional API grant/revocation and transport invalidation), and `tests/core/runResources.test.ts`
+(scoped Host cleanup on all exits). `npm run e2e -- m3-sessions` checks actual Chromium attachment
+between steps and release after success, failure, cancellation and API detach, plus the report marker.
+The M3 features add the core and browser tests listed above and the `m3-route`, `m3-environment` and
+`m3-telemetry` specs.
+
+**Gotcha (m3-environment):** Playwright applies its own light color scheme and viewport to every page
+through its own CDP session. Our run-end `Emulation.*` reset clears those on the live page too, until it
+reloads (then Playwright applies them again). So the spec reloads the tab before comparing with the
+baseline; an override we failed to reset would survive the reload. In a real browser nothing else emulates,
+so the reset is correct.
 
 [.github/workflows/ci.yml](https://github.com/akibh-dev/blockflow/blob/main/.github/workflows/ci.yml) runs on pushes to `main` and on pull requests, with
 two jobs on Ubuntu and Node 22:

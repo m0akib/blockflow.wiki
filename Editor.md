@@ -37,7 +37,7 @@ short:
 
 ## Views (pages / navigation)
 
-There is no router. `Editor` keeps `view: 'canvas' | 'manage' | 'reports' | 'data' | 'secrets'` in state;
+There is no router. `Editor` keeps `view: 'canvas' | 'manage' | 'reports' | 'suites' | 'data' | 'secrets' | 'settings'` in state;
 the header tabs set it. The header, [Sidebar](Editor-Components#sidebar) and
 [LogPanel](Editor-Components#logpanel) are always shown; the middle of the grid changes:
 
@@ -46,11 +46,14 @@ the header tabs set it. The header, [Sidebar](Editor-Components#sidebar) and
 | `canvas` | Canvas | `<ReactFlow>` + [ConfigPanel](Editor-Components#configpanel) |
 | `manage` | All workflows (n) | [WorkflowsPage](Editor-Components#workflowspage) |
 | `reports` | Reports | [ReportsPage](Editor-Components#reportspage) |
+| `suites` | Suites | [SuitesPage](Editor-Components#suitespage) |
 | `data` | Data | [DataPage](Editor-Components#datapage) |
 | `secrets` | Secrets | [SecretsPage](Editor-Components#secretspage) |
+| `settings` | Settings | [SettingsPage](Editor-Components#settingspage) (outside control, limits, request log) |
 
 Opening a workflow (sidebar, table, a run in Reports) switches back to `canvas`. Importing switches to
-`manage`. The [PromptBanner](Editor-Components#promptbanner) is rendered above the grid on every view.
+`manage`. The [PromptBanner](Editor-Components#promptbanner), [DebugBanner](Editor-Components#debugbanner) and
+[HostAccessNote](Editor-Components#hostaccessnote) are rendered above the grid on every view.
 
 ## State in `Editor`
 
@@ -128,6 +131,7 @@ select or contenteditable, and while a dialog (`.bf-modal`) is open:
 | Edges | `defaultEdgeOptions`: `smoothstep`, closed arrow | Edges from a named port (`true`, `false`, `error`...) get a `label` and `className="port-<name>"` in `shownEdges` (display only, not stored). |
 | Connect | `onConnect` | Ignores self-loops and duplicates (same source, target and handle). New edge id from `uid()`. |
 | Add block | `addBlock(type, position?)` | Palette click: cascades at (120,100) + 36 px × (count mod 6). Drop: `screenToFlowPosition` of the cursor. Config starts as a copy of `def.defaultConfig`. |
+| Settings | `updateConfig` | Shallow-merges a patch into the node's config. For blocks with dynamic ports (Switch) it compares `nodePorts` before and after and runs `followPortChanges` on the edges: a renamed case keeps its connections, a removed case loses them. |
 | Step settings | `updateStep` | Drops values back at default (`''`, `false`, `0`, `'stop'`, `screenshot: 'error'`) so saved workflows stay small. Switching On error away from `port` also deletes edges leaving the `error` handle. |
 | Validation | `validateWorkflow(active, registry)` | `issuesByNode` feeds `IssuesContext`; error count shows in the header, disables Run, and blocks turning a workflow on. `errorCounts` does this for every workflow (manage page). |
 | Run status | `statusByNode` from the inspected run's steps | Feeds `RunStatusContext`, so blocks show ✓ ✕ ⏳. |
@@ -244,6 +248,7 @@ shapes, unit-tested in `tests/editor/convert.test.ts`.
 | `toFlow(workflow, portOf?)` | Workflow → `{ nodes, edges }`. Copies everything; every node gets `type: 'block'`; edge `sourceHandle = portOf(edge)`. |
 | `fromFlow(base, nodes, edges)` | Canvas → workflow, keeping `base`'s id, name, enabled, schemaVersion. Rounds positions; omits empty `step`; omits `sourcePort` when it is the default `out`. |
 | `sameGraph(a, b)` | `JSON.stringify([nodes, edges])` equality. Key order matters, which is fine because both sides come from `fromFlow`. |
+| `followPortChanges(edges, nodeId, before, after)` | After a settings change, with the node's ports before and after: one port gone and one new (a rename) → its edges move to the new name; ports gone otherwise → their edges are dropped. Returns the same array when nothing changes. Switch's stand-in `case<N>` for a nameless or half-typed case makes typing a name a chain of renames. |
 
 Invariant: `fromFlow(w, ...toFlow(w))` deep-equals `w`. Two things keep old workflows byte-stable: `out` is
 never written as `sourcePort`, and positions are integers.
@@ -273,6 +278,15 @@ Vite bundles them at build time. Each becomes a `Template { id, name, text, work
 name, `name` is the **last** workflow's name (a file may hold a reusable sub-workflow plus the one that
 calls it), `text` is the JSON for `parseImport`. Sorted by name. `tests/core/guideExamples.test.ts` checks
 every example imports cleanly. Adding a template = adding an example to `docs/guide/examples`.
+
+## sync.ts
+
+Keeps several editor tabs (and the first-install sample seeding) from overwriting each other. The editor saves
+its whole workflow list, so when storage changes under it (another tab saved), `mergeStoredWorkflows(ours, base,
+theirs)` merges per workflow: one this tab has not touched since the last sync takes the stored version, one it
+edited keeps its own (and is saved again shortly). `base` (`syncBase(list)`) holds the canonical JSON of each
+workflow as last seen in storage; `canonicalJson` / `sameData` compare data regardless of key order, because
+browser storage does not keep it. Pure, tested without a browser (`tests/editor/`).
 
 ## files.ts
 

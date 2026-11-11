@@ -41,6 +41,7 @@ The code says what kind of failure it was; the message says the details. Defined
 | `option.not-found` | Use one of the options the message lists | [Element found but not actionable](#element-found-but-not-actionable) |
 | `timeout` | Raise the step timeout or wait for the right thing (text, URL, response, popup) | [Timeouts](#timeouts) |
 | `assert.failed` | The page is not what the test expects: fix the expectation or the steps before it | [Where to see what happened](#where-to-see-what-happened) |
+| `visual.mismatch` | Screenshot `compare`: open the step in Reports (baseline / actual / diff); Accept new baseline if the new look is right, mask parts that change on their own, keep the window size the same | [Where to see what happened](#where-to-see-what-happened) |
 | `http.status`, `http.network` | Check URL, method, headers, body, and the host permission | [Other messages](#other-messages) |
 | `navigation.failed` | Check the URL; raise the timeout for slow pages | [Timeouts](#timeouts) |
 | `tab.missing`, `tab.closed` | Open the tab (Open Tab with that name) before the step; do not close it mid-run | [No tab named "main"](#no-tab-named-main-in-this-run) |
@@ -48,6 +49,8 @@ The code says what kind of failure it was; the message says the details. Defined
 | `page.restricted` | Use a normal web page (not chrome://, the web store, about:) | [Permissions](#permissions) |
 | `permission.missing` | Grant the permission on the block or in the extension settings | [Permissions](#permissions) |
 | `script.error` | Fix the Run Script code | [Other messages](#other-messages) |
+| `secrets.locked` | The secrets are encrypted and locked this session: open the editor, go to the Secrets page and enter your passphrase | [Secrets](#secrets) |
+| `download.failed` | The download was interrupted, or its content cannot be read: check the link in a normal tab | [Downloads](#downloads) |
 | `config.invalid` | Fix the setting the message names | [Importing a file fails](#importing-a-file-fails) |
 | `workflow.failed` | Open the called run and fix its failing step | [Other messages](#other-messages) |
 | `step.failed` | Anything else: read the message | |
@@ -188,9 +191,26 @@ as a new run.
 | --- | --- | --- |
 | Real mouse and keyboard (`realInput`) | `debugger` (optional) | `Real input needs the "debugger" permission (Chrome, Edge, Brave). Tick "Use real mouse and keyboard" in the step settings again to grant it.` The browser only asks after a click in the editor. Not available in Firefox. |
 | Run Script | `userScripts` (optional) | `Run Script needs Chrome 135 or newer, the "userScripts" permission (press Grant on the block), and "Allow User Scripts" (or developer mode) switched on for BlockFlow in chrome://extensions.` Not available in Firefox. |
+| Cookies & Storage on `cookies` | `cookies` (optional, Chrome and Firefox) | `Cookies need the "cookies" permission: press Grant on the Cookies & Storage block …`. localStorage / sessionStorage need nothing extra. |
+| Screenshot `full`, `element` of a tab that is not showing, any tab that is not showing (Chromium) | `debugger` (optional) | `A full-page screenshot needs the "debugger" permission …`. Firefox takes all of them with `tabs.captureTab`, no extra permission. Without the permission in Chromium, `visible` and `element` work on a tab that is showing (Open Tab with "bring to front"). |
+| Wait For `captureBody` | `debugger` (optional) | `Reading a response body needs the "debugger" permission, which only Chrome, Edge and Brave have …`. Not available in Firefox: switch it off; URL, status and method still work. |
+| Route mocking/modifying (`backend: cdp`, or `auto` with fulfill/modify/continue/delays), Emulate, HAR Record, Assert `console-errors` | `debugger` (optional) | `This operation needs the "debugger" permission (Chromium only: Chrome, Edge, Brave). Grant it on the block …`. In **Firefox** these always fail with `permission.missing`; Route block/redirect works there with `backend: dnr`. |
+| Route with browser rules (`backend: dnr`, or `auto` with only abort/redirect) | `declarativeNetRequest` (optional, Chrome and Firefox) | `Browser route rules need the "declarativeNetRequest" permission. Grant it on the Route block …` |
+| Clear Site Data | `browsingData` (optional, Chromium only) | `Clear Site Data needs Chromium and the optional browsingData permission … no data was cleared.` Firefox is refused on purpose: its `browsingData` cannot filter every data type by exact origin, and BlockFlow never falls back to clearing everything. |
 | Any page access in **Firefox** | host access | Firefox does not grant site access on install: `about:addons` → BlockFlow → Permissions → allow all sites. Without it the picker, Watch Element and page blocks fail with a permissions error. Not yet verified on a real Firefox install. |
 
 Blocks that need an optional permission show a **Grant** button in their settings until it is granted.
+
+## Downloads
+
+Wait for Download (`download.failed`, `timeout`):
+
+| Message | Meaning |
+| --- | --- |
+| `Timed out after Ns: no download matching … started (saw …)` | No download (other than BlockFlow's own) started in the 15 s before the block or during it. Check the click before it really downloads; `saw` lists the file names that did. |
+| `The download of … failed: …` | The browser interrupted it (network error, server error, the user cancelled). |
+| `The page has already released the file it downloaded …` | `read` on a file the page built itself (a `blob:` link) after the page let go of it, or after it navigated away. Read it right after the click. |
+| `Reading the download again from … failed: HTTP …` | `read` fetches the file's address again (extensions cannot open files on disk); the site refused the second request (a one-time link, a POST form). |
 
 ## Iframes
 
@@ -218,7 +238,9 @@ them either.
   the password field, check the secret's name (case matters).
 - Values are shown as `•••` in logs, the step inspector, run records and reports. Values shorter than
   3 characters are not masked.
-- Secrets are **not encrypted**: they live in the browser profile's extension storage. They are never
+- Secrets are stored unencrypted by default. Protect them with a passphrase on the Secrets page: then values
+  are encrypted in `storage.local` and the key lives only in `storage.session` (gone when the browser closes).
+  While locked, workflows that use `{{secret.name}}` fail with `secrets.locked`. They are never
   included in exported workflows.
 - In a Playwright export, `{{secret.loginPassword}}` becomes the environment variable `LOGINPASSWORD`.
 - A recording names one secret per password field after its label or name (`{{secret.password}}`,
@@ -265,6 +287,16 @@ the toast's **Details** shows them. Every code is explained in the guide's
 | `Failed by the user at a manual step` | Someone pressed Fail on a Manual Step. |
 | `Element is required for this check` / `Attribute name is required` | Assert settings missing for the chosen `subject`. |
 | `Element is required for "visible"` / `Text is required for the text modes` / `URL pattern is required for …` | Wait For settings missing for the chosen `mode`. |
+| `Timed out … waiting for a response from … to read its body (only responses that start after the Wait For starts can be read)` | Wait For with `captureBody` attaches the debugger when it starts; a response that started before (during the Click) cannot be read. Use it for slow or later requests, or call the API with HTTP Request. |
+| `The browser refused the cookie "…"` | Cookies & Storage `set`: the cookie does not fit the site (a `domain` of another site, `secure` on http, `SameSite=None` without `secure`). |
+| `Another run owns network/emulation overrides for this tab. Finish that run before changing route/emulation.` | Route and Emulate change the whole tab, so one run at a time owns them. Another run (still running, or waiting at a Timer) set routes or emulation on this tab first. Stop or finish it, or use another tab; the claim is released when that run ends. |
+| `Route can only be used inside a run` (also HAR recording, Console capture, Emulation, Clear site data) | These Host calls exist only on a run's scoped Host; they are not available to triggers outside a run. |
+| `Clear this tab’s routes before switching between CDP and browser rules` | A tab keeps the backend of its first Route rules. Add a Route `clear` before rules for the other backend, or use one backend for all. |
+| `Browser rules support only abort/redirect without delays; use Chromium CDP` | `backend: dnr` cannot fulfill, modify, continue or delay. Use `cdp` (Chromium) or `auto`. |
+| `A tab can have at most 100 route rules` | Rules add up per tab until cleared. Use one pattern for several URLs, or `clear` first. |
+| `HAR recording is already running for this tab …` / `No HAR recording is running for this tab …` | HAR Record `start` and `stop` must alternate per tab within one run. |
+| Clear Site Data logged out other subdomains | Cookies are deleted for the whole registrable domain (clearing `https://shop.example.com` removes `example.com` cookies, so `www.` and `api.` lose theirs too). Other storage is cleared per exact origin only. Deletion cannot be undone. |
+| Emulated location is not reported by the page | Emulate sets the coordinates but does not grant the site geolocation permission; allow it for that site once. |
 | `sent data to an output it does not have: "x"` | An internal block error; report it. |
 
 HTTP Request with **Stop the flow on HTTP errors** on currently ends the path without marking the run
